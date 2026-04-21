@@ -1,0 +1,9 @@
+Summary (2D two-moons, same MLP backbone, same training budget)
+----------------------------------------------------------------------
+method                             params    train s      gen s    NFE
+score-based (VP-SDE + DSM)          58370      12.35      1.195    500
+flow matching (OT + RK4)            58370      12.45      0.422    200
+
+SDE integration steps: 500
+ODE integration steps: 50 (RK4 => 4 NFE/step)
+Training steps: 8000, batch size: 512

@@ -1,0 +1,322 @@
+\documentclass{book}
+\usepackage{fancyhdr}
+
+\usepackage{amsmath,amssymb}
+\usepackage{hyperref}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[dvipsnames]{xcolor}
+
+\definecolor{solutioncolor}{RGB}{0,0,180}
+\newenvironment{solution}%
+  {\par\medskip\begingroup\color{solutioncolor}\noindent\textbf{Solution.}\ \ignorespaces}%
+  {\par\endgroup\medskip}
+
+\begin{document}
+\pagestyle{fancy}
+\fancyhead{}
+\fancyhead[RO,LE]{\textbf{CSE 8803 IUQ Homework 3, 2026 Spring, Georgia Tech}}
+\fancyfoot{}
+\fancyfoot[LE,RO]{\thepage}
+\fancyfoot[LO,RE]{Instructor: Prof. Peng Chen}
+
+\begin{itemize}
+    \item Homework due on 2026-04-20, 11:59pm EST
+    \item Submit your homework to Canvas
+\end{itemize}
+
+Review the slides of Lecture 10 on diffusion, score-based generative models, and flow matching.
+
+\begin{enumerate}
+    \item \textbf{Problem 1: Theory (4 points)}
+
+    Task 1: Consider the Gaussian corruption model
+    \[
+        q(x_t|x_0)=\mathcal{N}\!\left(\sqrt{\bar{\alpha}_t}x_0,\,(1-\bar{\alpha}_t)I\right).
+    \]
+    Starting from
+    \[
+        x_t=\sqrt{\bar{\alpha}_t}x_0+\sqrt{1-\bar{\alpha}_t}\,\epsilon,
+        \qquad \epsilon\sim\mathcal{N}(0,I),
+    \]
+    show that
+    \[
+        \nabla_{x_t}\log q(x_t|x_0)
+        =
+        -\frac{x_t-\sqrt{\bar{\alpha}_t}x_0}{1-\bar{\alpha}_t}
+        =
+        -\frac{\epsilon}{\sqrt{1-\bar{\alpha}_t}}.
+    \]
+    Briefly explain why predicting the injected noise is equivalent to predicting the conditional score.
+
+    \begin{solution}
+    The conditional density is Gaussian, so up to an additive constant in $x_t$,
+    \[
+        \log q(x_t\mid x_0)
+        =
+        -\frac{1}{2(1-\bar{\alpha}_t)}\,\bigl\lVert x_t-\sqrt{\bar{\alpha}_t}\,x_0\bigr\rVert^{2}
+        + C(\bar{\alpha}_t).
+    \]
+    Differentiating with respect to $x_t$ (the $C$ term drops out) gives
+    \[
+        \nabla_{x_t}\log q(x_t\mid x_0)
+        =
+        -\frac{x_t-\sqrt{\bar{\alpha}_t}\,x_0}{1-\bar{\alpha}_t}.
+    \]
+    Substituting the reparameterization $x_t-\sqrt{\bar{\alpha}_t}\,x_0=\sqrt{1-\bar{\alpha}_t}\,\epsilon$,
+    \[
+        \nabla_{x_t}\log q(x_t\mid x_0)
+        =
+        -\frac{\sqrt{1-\bar{\alpha}_t}\,\epsilon}{1-\bar{\alpha}_t}
+        =
+        -\frac{\epsilon}{\sqrt{1-\bar{\alpha}_t}},
+    \]
+    which is the required identity.
+
+    \medskip
+    \noindent\emph{Noise prediction vs.\ score prediction.}
+    The identity shows that the conditional score and the injected noise differ only by the deterministic, time-dependent scalar $-1/\sqrt{1-\bar{\alpha}_t}$. If a network $\epsilon_\theta(x_t,t)$ is trained to predict $\epsilon$, then
+    \[
+        s_\theta(x_t,t)\;=\;-\frac{\epsilon_\theta(x_t,t)}{\sqrt{1-\bar{\alpha}_t}}
+    \]
+    automatically approximates the score, and the two parameterizations produce the same optimum (and the same training losses up to a fixed per-$t$ weighting). Hence predicting the noise is equivalent to predicting the conditional score.
+    \end{solution}
+
+    Task 2: Show that the marginal score satisfies
+    \[
+        \nabla_{x_t}\log q_t(x_t)
+        =
+        \mathbb{E}_{q(x_0|x_t)}
+        \left[
+            \nabla_{x_t}\log q(x_t|x_0)
+        \right].
+    \]
+    Give a short interpretation of why denoising score matching is valid even though the marginal density $q_t(x_t)$ is unknown.
+
+    \begin{solution}
+    By definition, $q_t(x_t)=\int q(x_t\mid x_0)\,q(x_0)\,dx_0$. Because $q(x_t\mid x_0)$ is smooth in $x_t$, we may differentiate under the integral:
+    \[
+        \nabla_{x_t} q_t(x_t)
+        =
+        \int \nabla_{x_t} q(x_t\mid x_0)\,q(x_0)\,dx_0
+        =
+        \int \bigl[\nabla_{x_t}\log q(x_t\mid x_0)\bigr]\,q(x_t\mid x_0)\,q(x_0)\,dx_0.
+    \]
+    Dividing both sides by $q_t(x_t)$ and using Bayes' rule
+    $q(x_0\mid x_t)=q(x_t\mid x_0)\,q(x_0)/q_t(x_t)$,
+    \[
+        \nabla_{x_t}\log q_t(x_t)
+        =
+        \frac{\nabla_{x_t} q_t(x_t)}{q_t(x_t)}
+        =
+        \int \nabla_{x_t}\log q(x_t\mid x_0)\,q(x_0\mid x_t)\,dx_0
+        =
+        \mathbb{E}_{q(x_0\mid x_t)}\!\bigl[\nabla_{x_t}\log q(x_t\mid x_0)\bigr].
+    \]
+
+    \medskip
+    \noindent\emph{Why DSM works without knowing $q_t$.}
+    The denoising-score-matching loss
+    \[
+        \mathcal{L}(\theta)
+        =
+        \mathbb{E}_{t}\,\mathbb{E}_{q(x_0)}\,\mathbb{E}_{q(x_t\mid x_0)}
+        \Bigl\lVert s_\theta(x_t,t)-\nabla_{x_t}\log q(x_t\mid x_0)\Bigr\rVert^{2}
+    \]
+    is a sum of conditional regression problems whose per-$(x_t,t)$ minimizer is the conditional expectation of the regression target. By the identity above, that conditional expectation is exactly the marginal score $\nabla_{x_t}\log q_t(x_t)$. Equivalently, DSM differs from the (intractable) explicit score-matching loss $\|s_\theta-\nabla\log q_t\|^{2}$ by a constant independent of $\theta$. Since every ingredient ($q(x_0)$ via data, $q(x_t\mid x_0)$ in closed form, and its score) is computable, we never need $q_t$ itself.
+    \end{solution}
+
+    Task 3: In flow matching, we use the standard notation that the base distribution is at $t=0$ and the target data distribution is at $t=1$, so the clean data sample is written as $x_1$. Consider the Gaussian conditional path
+    \[
+        p_t(x|x_1)=\mathcal{N}\!\left(x\mid \mu_t(x_1), \sigma_t(x_1)^2 I\right).
+    \]
+    Show that the associated conditional vector field is
+    \[
+        u_t(x|x_1)
+        =
+        \frac{\sigma_t'(x_1)}{\sigma_t(x_1)}
+        \left(x-\mu_t(x_1)\right)
+        +
+        \mu_t'(x_1),
+    \]
+    and then derive the explicit target conditional velocity for the OT-style path
+    \[
+        \mu_t(x_1)=t x_1,
+        \qquad
+        \sigma_t(x_1)=1-(1-\sigma_{\min})t.
+    \]
+    Interpret how this path differs from a diffusion-style path in terms of the transport trajectory.
+
+    \begin{solution}
+    \emph{Conditional vector field.} The conditional path $p_t(x\mid x_1)=\mathcal{N}\!\bigl(\mu_t(x_1),\sigma_t(x_1)^{2}I\bigr)$ is realized by the deterministic reparameterization map
+    \[
+        \psi_t(\epsilon\mid x_1)\;=\;\mu_t(x_1)+\sigma_t(x_1)\,\epsilon,
+        \qquad \epsilon\sim\mathcal{N}(0,I).
+    \]
+    By definition the conditional vector field is the time derivative of this flow evaluated at the current sample, i.e.\ it is the unique velocity that moves $\psi_t$ consistently with $p_t$:
+    \[
+        u_t\bigl(\psi_t(\epsilon\mid x_1)\,\big|\,x_1\bigr)
+        \;=\;
+        \frac{d}{dt}\psi_t(\epsilon\mid x_1)
+        \;=\;
+        \mu_t'(x_1)+\sigma_t'(x_1)\,\epsilon.
+    \]
+    Since $\psi_t$ is invertible in $\epsilon$ with inverse $\epsilon=(x-\mu_t(x_1))/\sigma_t(x_1)$,
+    \[
+        u_t(x\mid x_1)
+        \;=\;
+        \mu_t'(x_1)+\sigma_t'(x_1)\cdot\frac{x-\mu_t(x_1)}{\sigma_t(x_1)}
+        \;=\;
+        \frac{\sigma_t'(x_1)}{\sigma_t(x_1)}\bigl(x-\mu_t(x_1)\bigr)+\mu_t'(x_1),
+    \]
+    which is the desired expression.
+
+    \medskip
+    \noindent\emph{OT-style path.} For $\mu_t(x_1)=t\,x_1$ and $\sigma_t(x_1)=1-(1-\sigma_{\min})t$, set $c := 1-\sigma_{\min}$. Then
+    $\mu_t'(x_1)=x_1$ and $\sigma_t'(x_1)=-c$, so
+    \[
+        u_t(x\mid x_1)
+        \;=\;
+        x_1\;-\;\frac{c}{1-ct}\bigl(x-t\,x_1\bigr)
+        \;=\;
+        \frac{x_1(1-ct)-c(x-t\,x_1)}{1-ct}
+        \;=\;
+        \frac{x_1-c\,x}{1-c\,t}.
+    \]
+    Therefore
+    \[
+        \boxed{\;
+        u_t(x\mid x_1)
+        \;=\;
+        \frac{x_1-(1-\sigma_{\min})\,x}{1-(1-\sigma_{\min})\,t}
+        \;}.
+    \]
+
+    \medskip
+    \noindent\emph{Trajectory interpretation.}
+    In the limit $\sigma_{\min}\!\to\!0$ the OT path becomes the linear interpolation $x_t=(1-t)\epsilon+t\,x_1$, whose \emph{conditional} trajectories are perfectly straight lines from the Gaussian base sample to the data point; the velocity is the constant $x_1-\epsilon$. A diffusion (e.g.\ VP-SDE) path, in contrast, contracts the mean by a nonlinear factor $\sqrt{\bar{\alpha}_t}$ and shrinks the noise variance through $1-\bar{\alpha}_t$, so even the \emph{conditional} mean trajectory is curved, and the reverse-time SDE adds Brownian perturbations on top. The marginal (unconditional) flow-matching trajectories are no longer exactly straight because many $x_1$'s can lead to the same $x_t$, but they remain much closer to straight lines than the diffusion ones. This straightness is what lets OT-CFM models generate high-quality samples with only a handful of ODE steps.
+    \end{solution}
+
+    \item \textbf{Problem 2: Implementation and comparison (6 points)}
+
+    Implement and compare one score-based diffusion model and one flow-matching model on the same 2D toy dataset, such as two moons from Lecture 9 or the checkerboard dataset used in the flow matching paper.
+
+    Use the same simple baseline architecture for both methods, such as an MLP with 3--4 hidden layers and sinusoidal time embeddings. Match the training budget as closely as possible, for example by using similar numbers of trainable parameters, batch size, and total training steps or epochs.
+
+    Task 1: Implement a time-dependent score network $s_\theta(x,t)$ and train it using denoising score matching for a Gaussian perturbation model. Use one sampling method for generation:
+    \begin{itemize}
+        \item reverse-time SDE with Euler--Maruyama, or
+        \item probability flow ODE with a numerical ODE solver.
+    \end{itemize}
+
+    Task 2: For flow matching, keep the convention that the base distribution is at $t=0$ and the target data distribution is at $t=1$. Implement a velocity network $v_\theta(x,t)$ and train it using conditional flow matching with the OT-style path from Lecture 10,
+    \[
+        \mu_t(x_1)=t x_1,
+        \qquad
+        \sigma_t(x_1)=1-(1-\sigma_{\min})t.
+    \]
+    Generate samples by integrating the learned ODE.
+
+    Task 3: Using the same network size and matched training budget for both methods, report the following:
+    \begin{itemize}
+        \item plots of the training data and generated samples,
+        \item plots of several sample trajectories,
+        \item generation cost in terms of number of function evaluations or wall-clock time,
+        \item a short conclusion on which method is easier to train and which produces straighter or more stable trajectories.
+    \end{itemize}
+
+    \textbf{Deliverables:}
+    \begin{itemize}
+        \item code and run instructions,
+        \item figures for data, generated samples, and trajectories,
+        \item one summary table,
+        \item a short report of 2--3 pages.
+    \end{itemize}
+
+    \textbf{Computing resources:} You may run this homework on your own machine or on Georgia Tech PACE ICE. ICE is optional, but it is recommended if you want to run multiple seeds or modest hyperparameter sweeps. Since this assignment uses a 2D toy dataset, keep resource requests modest. CPU runs are acceptable, and GPU use, if any, should be limited to short single-GPU jobs.
+
+    If you use Georgia Tech PACE ICE, you can create your directory at \textit{/storage/ice-shared/cse8803iuq}. Include the following in your submission:
+    \begin{itemize}
+        \item one Slurm job script, such as \texttt{run\_hw3.sbatch},
+        \item the requested resources for your main run: partition, CPUs, memory, walltime, and GPUs if used,
+        \item the job ID(s) and runtime for your main experiment,
+        \item a short note stating whether your results were produced on local hardware or on ICE.
+    \end{itemize}
+
+    Your code should also run locally on a small example without ICE-specific changes. If you use ICE for the main experiment, do not hard-code cluster-specific paths, and document any required modules or environment setup in your README. Refer to the Georgia Tech PACE documentation for current instructions on ICE, Slurm, and Open OnDemand.
+\end{enumerate}
+
+\chapter*{Report: Problem 2}
+
+\section*{Setup}
+Both methods use the same MLP backbone: input is $(x,\gamma(t))$ with a 64-dim sinusoidal time embedding $\gamma(t)$, followed by $4$ hidden layers of width $128$ with SiLU activations, producing a 2-dim output. Each network has \textbf{58{,}370 parameters}. Both are trained with Adam ($\text{lr}=2\times 10^{-3}$), batch size $512$, and $8000$ optimizer steps on $20{,}000$ samples from the normalized two-moons dataset.
+
+For the score model I use the continuous-time VP-SDE with $\beta(t)=0.1+19.9\,t$, train with the weighted DSM loss $\mathbb{E}\!\left[\lVert\sigma_t\,s_\theta(x_t,t)+\epsilon\rVert^{2}\right]$, and sample with Euler--Maruyama on the reverse-time SDE using $500$ steps. For flow matching I use the OT path $\mu_t=t\,x_1$, $\sigma_t=1-(1-\sigma_{\min})t$ with $\sigma_{\min}=10^{-4}$, use the closed-form conditional velocity derived in Task~1.3 as the regression target, and integrate the learned ODE with RK4 on a $50$-step grid.
+
+\section*{Figures}
+\begin{center}
+    \includegraphics[width=0.95\linewidth]{figs/compare.png}\\
+    {\small Training data (left), score-based samples (middle), flow-matching samples (right).}
+\end{center}
+
+\begin{center}
+    \includegraphics[width=0.47\linewidth]{figs/trajectories_score.png}\hfill
+    \includegraphics[width=0.47\linewidth]{figs/trajectories_flow.png}\\
+    {\small Sample trajectories from noise to data: reverse-time SDE (left) vs.\ OT flow ODE (right).}
+\end{center}
+
+\begin{center}
+    \includegraphics[width=0.6\linewidth]{figs/loss.png}\\
+    {\small Smoothed training-loss curves (log scale).}
+\end{center}
+
+\section*{Summary table}
+\begin{center}
+\begin{tabular}{lrrrr}
+\toprule
+method & params & train (s) & gen (s, 4000 samples) & NFE \\
+\midrule
+score-based (VP-SDE + DSM) & $58{,}370$ & $12.4$ & $1.20$ & $500$ \\
+flow matching (OT + RK4)   & $58{,}370$ & $12.5$ & $0.42$ & $200$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+\noindent Times measured on CPU (PyTorch 2.5). NFE $=$ number of network evaluations during generation (RK4 counts $4$ per step).
+
+\section*{Conclusion}
+With matched architecture and training budget, both models recover the two crescents faithfully. Flow matching was noticeably easier to train: its CFM loss is a plain regression target with a bounded scale, whereas the score target $-\epsilon/\sigma_t$ diverges as $t\!\to\!0$ and must be stabilized with the $\sigma_t^{2}$ weighting and a small $t$-floor. The trajectory plots confirm the theoretical picture from Task~1.3: the reverse-time SDE paths are highly stochastic and densely explore noise space before collapsing onto the data manifold, while the flow-matching ODE paths are close to straight and go directly from a Gaussian sample to its image on a moon. Consequently, flow matching reaches comparable sample quality with about $10\times$ fewer integration steps and $\sim 3\times$ less generation wall-clock time.
+
+\section*{Reproducibility}
+
+\paragraph{Files.}
+\begin{itemize}
+    \item \texttt{hw3.tex} -- this writeup (Problem~1 theory + Problem~2 report).
+    \item \texttt{hw3.py} -- implementation for Problem~2 (both methods).
+    \item \texttt{requirements.txt} -- Python dependencies.
+    \item \texttt{figs/} -- generated figures and the summary table (created on first run).
+\end{itemize}
+
+\paragraph{Requirements.} \texttt{torch$\geq$2.0}, \texttt{numpy$\geq$1.24}, \texttt{matplotlib$\geq$3.7}, \texttt{scikit-learn$\geq$1.3} (listed in \texttt{requirements.txt}).
+
+\paragraph{Install.}
+\begin{verbatim}
+python -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+\end{verbatim}
+
+\paragraph{Run (CPU is fine, $\sim$25\,s end to end on a laptop).}
+\begin{verbatim}
+python hw3.py
+\end{verbatim}
+Outputs land in \texttt{./figs/}: \texttt{data.png}, \texttt{samples\_score.png}, \texttt{samples\_flow.png}, \texttt{trajectories\_score.png}, \texttt{trajectories\_flow.png}, \texttt{loss.png}, \texttt{compare.png}, and \texttt{summary.txt}.
+
+\paragraph{Exact command used for this report.}
+\begin{verbatim}
+python hw3.py --steps 8000 --batch-size 512 \
+              --sde-steps 500 --ode-steps 50 \
+              --hidden 128 --depth 4 --seed 0
+\end{verbatim}
+All results were produced on local CPU hardware (PyTorch 2.5, training $\sim 12$\,s per model); PACE ICE was not used.
+
+\end{document}
